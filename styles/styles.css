@@ -245,7 +245,7 @@ textarea {
 #allies_check + .exp-ico { background-image: url("../img/expansions/allies.png"); width: 58px; height: 62px; }
 #plunder_check + .exp-ico { background-image: url("../img/expansions/plunder.png"); width: 68px; height: 75px; }
 #rising_sun_check + .exp-ico { background-image: url("../img/expansions/risingsun.png"); width: 68px; height: 68px; }
-#arcana_check + .exp-ico { background-image: url("../img/expansions/promos.png"); width: 68px; height: 69px; } /* placeholder until Arcana art exists */
+#arcana_check + .exp-ico { background-image: url("../img/expansions/arcana.png"); width: 68px; height: 69px; } /* placeholder until Arcana art exists */
 #promo_check + .exp-ico { background-image: url("../img/expansions/promos.png"); width: 68px; height: 69px; }
 
 /* Events-Expansions section reuses the expansion artwork */
@@ -255,7 +255,7 @@ textarea {
 #pl_check + .exp-ico { background-image: url("../img/expansions/plunder.png"); width: 68px; height: 75px; }
 #rs_check + .exp-ico { background-image: url("../img/expansions/risingsun.png"); width: 68px; height: 68px; }
 #re_check + .exp-ico { background-image: url("../img/expansions/renaissance.png"); width: 70px; height: 65px; }
-#ar_check + .exp-ico { background-image: url("../img/expansions/promos.png"); width: 68px; height: 69px; }
+#ar_check + .exp-ico { background-image: url("../img/expansions/arcana.png"); width: 68px; height: 69px; }
 #pr_check + .exp-ico { background-image: url("../img/expansions/promos.png"); width: 68px; height: 69px; }
 
 /* the Events & Projects grid sits in its own full-width table cell and is a tidy 4x2 */
