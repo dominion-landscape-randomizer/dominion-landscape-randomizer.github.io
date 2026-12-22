@@ -4,8 +4,7 @@ var required =
 Landmark: 0,
 Project: 0,
 Way: 0,
-Trait: 0,
-Study: 0}
+Trait: 0}
 
 //the number of cards of each type that can be included
 var allowed =
@@ -13,8 +12,7 @@ var allowed =
 Landmark: 0,
 Project: 0,
 Way: 0,
-Trait: 0,
-Study: 0}
+Trait: 0}
 
 //the list of all cards
 var cards = []
@@ -102,16 +100,6 @@ function makeList(type,n){
             cards = cards.concat(reProjectsDefault)
             if (document.getElementById("coffer_check").checked){
                 cards = cards.concat(projectsCoffers)
-            }
-        }
-    }
-    //Studies: placeholder until Arcana is released (add studiesDefault here)
-    if (type.includes('Landmark')){
-        cards = cards.concat(landmarksDefault)
-        if (document.getElementById("victory_check").checked){
-            cards = cards.concat(landmarksVictory)
-            if (document.getElementById("debt_check").checked){
-                cards = cards.concat(landmarksDebtVictory)
             }
         }
     }
@@ -397,27 +385,6 @@ function connectButtons(){
         let n = parseInt(document.getElementById("Trait_max").value)
         document.getElementById("Trait_max").value = n+1
         localStorage.setItem('Trait_max', n+1)
-    }) 
-
-    document.getElementById("Study_min_down_button").addEventListener('click', function() {
-        let n = parseInt(document.getElementById("Study_min").value)
-        document.getElementById("Study_min").value = Math.max(n-1, 0)
-        localStorage.setItem('Study_min', Math.max(n-1, 0))
-    })
-    document.getElementById("Study_min_up_button").addEventListener('click', function() {
-        let n = parseInt(document.getElementById("Study_min").value)
-        document.getElementById("Study_min").value = n+1
-        localStorage.setItem('Study_min', n+1)
-    }) 
-    document.getElementById("Study_max_down_button").addEventListener('click', function() {
-        let n = parseInt(document.getElementById("Study_max").value)
-        document.getElementById("Study_max").value = Math.max(n-1, 0)
-        localStorage.setItem('Study_max', Math.max(n-1, 0))
-    })
-    document.getElementById("Study_max_up_button").addEventListener('click', function() {
-        let n = parseInt(document.getElementById("Study_max").value)
-        document.getElementById("Study_max").value = n+1
-        localStorage.setItem('Study_max', n+1)
     }) 
 }
 

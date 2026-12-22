@@ -74,9 +74,6 @@ var wikiImages = {
     "cabinboy": "https://wiki.dominionstrategy.com/images/5/57/Cabin_Boy~English~2022.jpg",
     "cage": "https://wiki.dominionstrategy.com/images/a/ab/Cage~English~2022.jpg",
     "cameltrain": "https://wiki.dominionstrategy.com/images/f/f1/Camel_Train~English~2020.jpg",
-    "cairn": "http://wiki.dominionstrategy.com/images/6/68/Cairn~English~2026.jpg",
-    "expertise": "http://wiki.dominionstrategy.com/images/2/24/Expertise~English~2026.jpg",
-    "geology": "http://wiki.dominionstrategy.com/images/7/7c/Geology~English~2026.jpg",
     "canal": "https://wiki.dominionstrategy.com/images/3/30/Canal~English~2018.jpg",
     "candlestickmaker": "https://wiki.dominionstrategy.com/images/0/0c/Candlestick_Maker~English~2024.jpg",
     "capitalcity": "https://wiki.dominionstrategy.com/images/7/78/Capital_City~English~2022.jpg",
@@ -688,7 +685,13 @@ var wikiImages = {
     "youngwitch": "https://wiki.dominionstrategy.com/images/a/a5/Young_Witch~English~2024.jpg",
     "zombieapprentice": "https://wiki.dominionstrategy.com/images/2/27/Zombie_Apprentice~English~2017.jpg",
     "zombiemason": "https://wiki.dominionstrategy.com/images/8/88/Zombie_Mason~English~2021.jpg",
-    "zombiespy": "https://wiki.dominionstrategy.com/images/2/25/Zombie_Spy~English~2017.jpg"
+    "zombiespy": "https://wiki.dominionstrategy.com/images/2/25/Zombie_Spy~English~2017.jpg",
+
+    "cairn": "http://wiki.dominionstrategy.com/images/6/68/Cairn~English~2026.jpg",
+    "expertise": "http://wiki.dominionstrategy.com/images/2/24/Expertise~English~2026.jpg",
+    "geology": "http://wiki.dominionstrategy.com/images/7/7c/Geology~English~2026.jpg",
+    "coinage": "http://wiki.dominionstrategy.com/images/9/92/Coinage~English~2026.jpg",
+    "quadrangle": "http://wiki.dominionstrategy.com/images/6/61/Quadrangle~English~2026.jpg",
 }
 
 //the URL of the image for a card, or a locally stored image if the wiki has none
