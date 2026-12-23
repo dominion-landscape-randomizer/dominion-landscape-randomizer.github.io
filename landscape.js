@@ -95,6 +95,9 @@ function makeList(type,n){
         //disambiguate the Project source: Arcana vs Renaissance
         if (document.getElementById("ar_check").checked){
             cards = cards.concat(arProjectsDefault)
+            if (document.getElementById("cart_check").checked){
+                cards = cards.concat(projectsCart)
+            }
         }
         if (document.getElementById("re_check").checked){
             cards = cards.concat(reProjectsDefault)
