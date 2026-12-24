@@ -16,24 +16,27 @@ This script repairs imageurls.js:
 
 1. HEAD-checks every URL in imageurls.js.  The static ``/images/`` files
    are not Anubis-protected, so this is fast and completely safe.
-2. For dead URLs it asks the wiki for the file's current name via the
-   ``Special:Redirect/file/<Name>.jpg`` endpoint (the original logic).
-   If Anubis challenges that request, it falls back to fetching the
-   ``File:<Name>.jpg`` page and reading the canonical file name from its
-   ``og:image`` meta tag.  Requests are made politely, with delays and
-   backoff on Anubis challenges.
-3. For anything still unresolved it guesses the ``~English~<year>``
-   rename pattern used by the wiki admins (e.g. Catapult_Rocks.jpg ->
-   Catapult_Rocks~English~2016.jpg) by HEAD-checking candidate years.
-   Static /images/ paths are not Anubis-protected, so this is safe.
+2. For dead URLs it guesses the renamed filename used by the wiki admins
+   (``<Base>~English~<year>.jpg``, e.g. Catapult_Rocks.jpg ->
+   Catapult_Rocks~English~2016.jpg) by HEAD-checking candidate years
+   directly against /images/.  This never touches index.php, so it keeps
+   working even while the wiki Anubis-challenges us.  Resolutions are
+   saved to imageurls_cache.json and reused on later runs.
+3. Optionally (--allow-page-fetch) it falls back to the original logic:
+   ``Special:Redirect/file/<Name>.jpg`` and the ``File:<Name>.jpg`` page
+   (og:image).  Those pages sit behind Anubis, whose proof-of-work
+   challenge requires JavaScript and therefore cannot be passed by a
+   script, so this is off by default, and a circuit breaker stops all
+   index.php requests for the rest of the run once a challenge is seen.
 4. Rewrites imageurls.js in place, preserving every existing line.
 5. Prints a summary of what was fixed and exits non-zero if any URL
    could not be resolved.
 
 Usage:
-    python3 update_imageurls.py                 # fix all dead links
-    python3 update_imageurls.py --cache FILE    # seed known resolutions
-    python3 update_imageurls.py --check-only    # just report dead links
+    python3 update_imageurls.py                      # fix all dead links
+    python3 update_imageurls.py --cache FILE         # seed known resolutions
+    python3 update_imageurls.py --check-only         # just report dead links
+    python3 update_imageurls.py --allow-page-fetch   # also try index.php
 """
 
 import argparse
@@ -52,8 +55,25 @@ WIKI = "https://wiki.dominionstrategy.com"
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36"
 INDEX_DELAY = 1.2        # polite delay between index.php requests (seconds)
 HEAD_DELAY = 0.3         # delay between HEAD checks of static files
-ANUBIS_BACKOFF = [10, 25, 60, 120, 300]  # backoff on Anubis challenges
-YEARS = range(2008, 2027)  # candidate years for ~English~<year> renames
+ANUBIS_BACKOFF = [10, 30, 60]  # short: a script cannot solve the PoW anyway
+YEARS = range(2027, 2008, -1)  # candidate years for ~English~<year> renames
+GUESS_TEMPLATES = ["{base}~English~{year}.jpg", "{base}~{year}.jpg"]
+CACHE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "imageurls_cache.json")
+
+# Circuit breaker: once Anubis challenges us, stop hitting index.php for
+# the rest of the run.  The challenge requires JavaScript to solve, so a
+# plain script can never pass it -- retrying only burns time (and looks
+# abusive to the server).
+_ANUBIS_ACTIVE = False
+
+
+def _trip_anubis():
+    global _ANUBIS_ACTIVE
+    if not _ANUBIS_ACTIVE:
+        _ANUBIS_ACTIVE = True
+        print("    anubis challenge detected -- skipping all index.php "
+              "requests for the rest of this run; filename-pattern "
+              "guessing (HEAD only) still works", flush=True)
 
 def md5_dir(filename):
     """MediaWiki stores uploads in a 2-level dir from the md5 of the name."""
@@ -61,16 +81,28 @@ def md5_dir(filename):
     return h[:1], h[:2]
 
 
-def head(url):
-    """HEAD request -> HTTP status code (or None on network error)."""
-    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": UA})
-    try:
-        with urllib.request.urlopen(req, timeout=20) as r:
-            return r.status
-    except urllib.error.HTTPError as e:
-        return e.code
-    except Exception:
-        return None
+def head(url, retries=2):
+    """HEAD request -> HTTP status code (or None on network error).
+
+    Transient failures (network errors, 429/5xx throttling) are retried a
+    couple of times; persistent failures are returned so the caller can
+    treat them as 'unverified' instead of 'renamed'.
+    """
+    for attempt in range(retries + 1):
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": UA})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            if e.code in (429, 500, 502, 503, 504) and attempt < retries:
+                time.sleep(3 * (attempt + 1))
+                continue
+            return e.code
+        except Exception:
+            if attempt < retries:
+                time.sleep(3 * (attempt + 1))
+                continue
+            return None
 
 
 def get(url):
@@ -103,12 +135,15 @@ def resolve_via_special_redirect(name):
 
     Returns the canonical image URL, or None if Anubis/blocked/unavailable.
     """
+    if _ANUBIS_ACTIVE:
+        return None
     url = f"{WIKI}/index.php/Special:Redirect/file/{urllib.parse.quote(name)}"
     status, body = get(url)
     if status is None:
         return None
     if status == 200:
         if is_anubis(body):
+            _trip_anubis()
             return None
         # Serving the file directly is what we want when the file exists.
         if body[:3] == b"\xff\xd8\xff":
@@ -119,8 +154,10 @@ def resolve_via_special_redirect(name):
 
 
 
-def resolve_via_file_page(name, max_tries=5):
+def resolve_via_file_page(name, max_tries=3):
     """Fetch File:<name>.jpg and read the canonical name from og:image."""
+    if _ANUBIS_ACTIVE:
+        return None
     page = f"{WIKI}/index.php/File:{urllib.parse.quote(name)}"
     for attempt in range(max_tries):
         status, body = get(page)
@@ -144,30 +181,43 @@ def resolve_via_file_page(name, max_tries=5):
             return wiki_image_url(canonical)
         if status == 404:
             return None
-        # Anubis challenge (or transient) -- back off politely.
-        wait = ANUBIS_BACKOFF[min(attempt, len(ANUBIS_BACKOFF) - 1)]
-        print(f"    anubis challenge, backing off {wait}s ...", flush=True)
-        time.sleep(wait)
+        # Anubis challenge -- a script cannot solve the proof-of-work, so
+        # trip the circuit breaker instead of burning through backoffs.
+        _trip_anubis()
+        return None
     return None
 
 
-def resolve_via_year_guess(name):
-    """Try <base>~English~<year>.jpg for each candidate year (HEAD only)."""
+def resolve_via_pattern_guess(name):
+    """HEAD-guess the renamed filename (Anubis-free, /images/ only).
+
+    The wiki admins rename card images to ``<Base>~English~<year>.jpg``
+    (all renames observed so far follow this pattern).  Candidate
+    filenames are HEAD-checked directly against the static /images/
+    directory, which the wiki does not protect with Anubis.
+    """
     base = name.rsplit(".", 1)[0]
-    if "~English~" in base:
-        return None  # already in the new format; nothing to guess
-    for year in YEARS:
-        candidate = f"{base}~English~{year}.jpg"
-        url = wiki_image_url(candidate)
-        time.sleep(HEAD_DELAY)
-        if head(url) == 200:
-            return url
+    if "~" in base:
+        # already in a suffixed format; strip the old suffix and re-guess
+        # (covers the admin re-renaming a file to a different year)
+        base = base.split("~", 1)[0]
+    for template in GUESS_TEMPLATES:
+        for year in YEARS:
+            candidate = template.format(base=base, year=year)
+            url = wiki_image_url(candidate)
+            time.sleep(HEAD_DELAY)
+            if head(url) == 200:
+                return url
     return None
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cache", help="JSON file of known [slug, oldurl, newurl, note] resolutions")
     ap.add_argument("--check-only", action="store_true", help="only report dead links")
+    ap.add_argument("--allow-page-fetch", action="store_true",
+                    help="allow index.php fallbacks (Special:Redirect / File pages). "
+                         "Off by default: those pages sit behind the Anubis bot "
+                         "challenge, which a script cannot pass.")
     args = ap.parse_args()
 
     text = open(SRC, encoding="utf-8").read()
@@ -175,28 +225,40 @@ def main():
     print(f"loaded {len(entries)} entries from imageurls.js", flush=True)
 
     known = {}
+    if not args.cache and os.path.exists(CACHE_FILE):
+        args.cache = CACHE_FILE
     if args.cache:
         for slug, old, new, note in json.load(open(args.cache)):
             if new:
                 known[old] = new
-        print(f"seeded {len(known)} resolutions from cache", flush=True)
+        print(f"seeded {len(known)} resolutions from {args.cache}", flush=True)
 
-    # 1. find dead links
+    # 1. find dead links.  Only a confirmed 404/410 counts as "renamed";
+    # transient failures (timeouts, 429/5xx throttling) are retried and,
+    # if they persist, reported as "unverified" instead of being sent down
+    # the rename-resolution path -- otherwise a slow day on the wiki makes
+    # the script chase Anubis challenges for images that are perfectly live.
     dead = []
+    unverified = []
     for slug, url in entries:
         status = head(url)
-        if status != 200:
+        if status in (404, 410):
             dead.append((slug, url, status))
+        elif status != 200:
+            unverified.append((slug, url, status))
         time.sleep(HEAD_DELAY)
-    print(f"dead links: {len(dead)}", flush=True)
+    print(f"dead links: {len(dead)}, unverified: {len(unverified)}", flush=True)
     for slug, url, status in dead:
         print(f"  {status} {slug}", flush=True)
+    for slug, url, status in unverified:
+        print(f"  unverified ({status}) {slug}", flush=True)
 
     if args.check_only:
-        sys.exit(1 if dead else 0)
+        sys.exit(1 if (dead or unverified) else 0)
 
     # 2. resolve dead links
-    fixes = {}      # old_url -> new_url
+    fixes = {}          # old_url -> new_url
+    resolved_rows = []  # rows for the cache file
     for slug, url, status in dead:
         name = urllib.parse.unquote(url.rsplit("/", 1)[-1])
         print(f"resolving {slug} ({name}) ...", flush=True)
@@ -208,30 +270,52 @@ def main():
                 print("    cached URL not 200, re-resolving", flush=True)
                 new_url = None
 
+        # 1st choice: filename-pattern guessing.  It only HEAD-checks
+        # static /images/ files, which the wiki never protects with
+        # Anubis, so this keeps working while the wiki challenges us.
         if not new_url:
+            new_url = resolve_via_pattern_guess(name)
+            if new_url:
+                print(f"    pattern guess -> {new_url}", flush=True)
+
+        # Last resort (opt-in): index.php endpoints.  Anubis challenges
+        # these and a script cannot solve the proof-of-work, so this is
+        # off unless explicitly requested.
+        if not new_url and args.allow_page_fetch:
             new_url = resolve_via_special_redirect(name)
             if new_url:
                 print(f"    special:redirect -> {new_url}", flush=True)
-
-        if not new_url:
+            time.sleep(INDEX_DELAY)
+        if not new_url and args.allow_page_fetch:
             new_url = resolve_via_file_page(name)
             if new_url:
                 print(f"    file page -> {new_url}", flush=True)
             time.sleep(INDEX_DELAY)
 
-        if not new_url:
-            new_url = resolve_via_year_guess(name)
-            if new_url:
-                print(f"    year guess -> {new_url}", flush=True)
-
         if new_url and head(new_url) == 200:
             fixes[url] = new_url
+            resolved_rows.append([slug, url, new_url, "ok"])
             print(f"    OK {new_url}", flush=True)
         else:
             print("    FAILED", flush=True)
         time.sleep(INDEX_DELAY)
 
-    # 3. rewrite imageurls.js atomically
+    # 3. persist resolutions so future runs start from cache
+    if resolved_rows:
+        merged = {}
+        if os.path.exists(CACHE_FILE):
+            try:
+                for row in json.load(open(CACHE_FILE)):
+                    merged[row[1]] = row
+            except Exception:
+                pass
+        for row in resolved_rows:
+            merged[row[1]] = row
+        with open(CACHE_FILE, "w", encoding="utf-8") as f:
+            json.dump(list(merged.values()), f, indent=1)
+        print(f"saved {len(merged)} resolutions to {CACHE_FILE}", flush=True)
+
+    # 4. rewrite imageurls.js atomically
     for old, new in fixes.items():
         text = text.replace(old, new)
     if fixes:
@@ -241,18 +325,25 @@ def main():
         os.replace(tmp, SRC)
         print(f"rewrote imageurls.js with {len(fixes)} fixes", flush=True)
 
-    # 4. verify
+    # 5. verify
     print("verifying ...", flush=True)
     still_dead = []
+    still_unverified = []
     for slug, url in load_entries(open(SRC, encoding="utf-8").read()):
-        if head(url) != 200:
+        status = head(url)
+        if status in (404, 410):
             still_dead.append((slug, url))
+        elif status != 200:
+            still_unverified.append((slug, url, status))
         time.sleep(HEAD_DELAY)
-    print(f"fixed {len(fixes)}, still dead {len(still_dead)}", flush=True)
+    print(f"fixed {len(fixes)}, still dead {len(still_dead)}, "
+          f"unverified {len(still_unverified)}", flush=True)
     for slug, url in still_dead:
         print(f"  STILL DEAD {slug} {url}", flush=True)
+    for slug, url, status in still_unverified:
+        print(f"  UNVERIFIED ({status}) {slug} {url}", flush=True)
 
-    sys.exit(1 if still_dead else 0)
+    sys.exit(1 if (still_dead or still_unverified) else 0)
 
 
 def load_entries(text):
