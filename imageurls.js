@@ -696,6 +696,8 @@ var wikiImages = {
     "transportation": "http://wiki.dominionstrategy.com/images/5/51/Transportation~English~2026.jpg",
     "forestry": "http://wiki.dominionstrategy.com/images/4/4b/Forestry~English~2026.jpg",
     "storage": "http://wiki.dominionstrategy.com/images/2/2a/Storage~English~2026.jpg",
+    "lecturehall": "http://wiki.dominionstrategy.com/images/2/27/Lecture_Hall~English~2026.jpg",
+    "banking": "http://wiki.dominionstrategy.com/images/e/e8/Banking~English~2026.jpg"
 }
 
 //the URL of the image for a card, or a locally stored image if the wiki has none
